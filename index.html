@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -13,7 +14,7 @@
       padding: 15px;
     }
     .container {
-      max-width: 600px;
+      max-width: 620px;
       margin: auto;
       background: #fff;
       padding: 20px;
@@ -160,6 +161,48 @@
     .del-btn:hover {
       background: #fad2cf;
     }
+
+    /* Numeric Password Modal */
+    .modal-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.45);
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 999;
+    }
+    .modal-backdrop.show {
+      display: flex;
+    }
+    .modal-box {
+      width: 100%;
+      max-width: 340px;
+      background: #fff;
+      padding: 20px;
+      border-radius: 12px;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2);
+    }
+    .modal-title {
+      font-size: 16px;
+      font-weight: 700;
+      margin-bottom: 10px;
+      color: #222;
+    }
+    .pin-input {
+      font-size: 20px;
+      letter-spacing: 6px;
+      text-align: center;
+      padding: 12px;
+    }
+    .modal-error {
+      color: #c5221f;
+      font-size: 13px;
+      font-weight: 600;
+      margin-top: 6px;
+      min-height: 18px;
+    }
   </style>
 </head>
 <body>
@@ -167,8 +210,8 @@
   <h2>Room Grocery Split</h2>
 
   <div class="form-group">
-    <label for="monthPicker">Select Month</label>
-    <input type="month" id="monthPicker" onchange="cancelEdit(); loadData();">
+    <label for="datePicker">Full Date</label>
+    <input type="date" id="datePicker" onchange="onDateChange()">
   </div>
 
   <div class="form-group">
@@ -203,7 +246,7 @@
     <div>Each Share (÷5): <span id="shareAmt">0.00</span></div>
   </div>
 
-  <div class="section-title">Monthly Settlement</div>
+  <div class="section-title">Monthly Settlement (<span id="activeMonthLabel"></span>)</div>
   <div class="table-wrap">
     <table>
       <thead>
@@ -219,12 +262,12 @@
     </table>
   </div>
 
-  <div class="section-title">Notebook History (This Month)</div>
+  <div class="section-title">Notebook History (<span id="historyMonthLabel"></span>)</div>
   <div class="table-wrap">
     <table>
       <thead>
         <tr>
-          <th>Date</th>
+          <th>Full Date</th>
           <th>Name</th>
           <th>Item</th>
           <th>Price</th>
@@ -238,27 +281,117 @@
   </div>
 </div>
 
+<!-- Numeric Keypad Password Modal -->
+<div id="pinModal" class="modal-backdrop">
+  <div class="modal-box">
+    <div id="pinModalTitle" class="modal-title">Enter Password</div>
+    <input
+      type="password"
+      id="pinInput"
+      class="pin-input"
+      inputmode="numeric"
+      pattern="[0-9]*"
+      autocomplete="off"
+      placeholder="••••"
+      onkeydown="handlePinKeydown(event)"
+    />
+    <div id="pinError" class="modal-error"></div>
+    <div class="btn-row">
+      <button type="button" class="primary-btn" onclick="submitPin()">Confirm</button>
+      <button type="button" class="cancel-btn" onclick="closePinModal()">Cancel</button>
+    </div>
+  </div>
+</div>
+
 <script>
   const API_URL = "https://script.google.com/macros/s/AKfycbxmox73B1rdijZU_u6QztGz4EGXNHrh-BfddjPwAxoY8IossjxZ4Ril5wmaoHR_qiGE/exec";
   const REQUIRED_PASSWORD = "123";
   let editingRowIndex = null;
   let currentItems = [];
+  let loadedMonth = "";
+  let pendingPinResolver = null;
+
+  function getTodayIso() {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    const d = String(now.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
 
   window.onload = function () {
-    const now = new Date();
-    const month = String(now.getMonth() + 1).padStart(2, '0');
-    document.getElementById('monthPicker').value = `${now.getFullYear()}-${month}`;
-    loadData();
+    document.getElementById('datePicker').value = getTodayIso();
+    loadDataForDate(document.getElementById('datePicker').value);
   };
 
   function askPassword(actionLabel) {
-    const entered = prompt(`Enter password to ${actionLabel}:`);
-    if (entered === null) return null;
+    return new Promise((resolve) => {
+      pendingPinResolver = resolve;
+      const modal = document.getElementById('pinModal');
+      const input = document.getElementById('pinInput');
+      const title = document.getElementById('pinModalTitle');
+      const errEl = document.getElementById('pinError');
+
+      title.textContent = `Enter Password to ${actionLabel}`;
+      errEl.textContent = "";
+      input.value = "";
+      modal.classList.add('show');
+
+      setTimeout(() => {
+        input.focus();
+      }, 50);
+    });
+  }
+
+  function submitPin() {
+    const input = document.getElementById('pinInput');
+    const errEl = document.getElementById('pinError');
+    const entered = input.value.trim();
+
     if (entered !== REQUIRED_PASSWORD) {
-      alert("Wrong password!");
-      return null;
+      errEl.textContent = "Wrong password! Try again.";
+      input.value = "";
+      input.focus();
+      return;
     }
-    return entered;
+
+    const resolver = pendingPinResolver;
+    pendingPinResolver = null;
+    document.getElementById('pinModal').classList.remove('show');
+    if (resolver) resolver(entered);
+  }
+
+  function closePinModal() {
+    const resolver = pendingPinResolver;
+    pendingPinResolver = null;
+    document.getElementById('pinModal').classList.remove('show');
+    if (resolver) resolver(null);
+  }
+
+  function handlePinKeydown(e) {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      submitPin();
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      closePinModal();
+    }
+  }
+
+  function onDateChange() {
+    const dateVal = document.getElementById('datePicker').value;
+    if (!dateVal) return;
+    const newMonth = dateVal.substring(0, 7);
+    if (editingRowIndex !== null) {
+      editingRowIndex = null;
+      document.getElementById('saveBtn').textContent = "+ Add Grocery Entry";
+      document.getElementById('cancelBtn').style.display = "none";
+    }
+    if (newMonth !== loadedMonth) {
+      loadDataForDate(dateVal);
+    } else {
+      setStatus(`Selected date: ${dateVal}`);
+    }
   }
 
   function setStatus(msg, isError = false) {
@@ -275,14 +408,18 @@
     });
   }
 
-  function startEdit(rowIndex) {
+  async function startEdit(rowIndex) {
     const entry = currentItems.find(item => item.rowIndex === rowIndex);
     if (!entry) return;
 
-    const pass = askPassword(`edit "${entry.item}"`);
+    const pass = await askPassword(`edit "${entry.item}"`);
     if (pass === null) return;
 
     editingRowIndex = rowIndex;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(entry.date)) {
+      document.getElementById('datePicker').value = entry.date;
+    }
+
     const selectEl = document.getElementById('roommate');
     if (![...selectEl.options].some(opt => opt.value === entry.person)) {
       const opt = document.createElement('option');
@@ -309,22 +446,23 @@
     setStatus("");
   }
 
-  async function loadData() {
-    const month = document.getElementById('monthPicker').value;
-    if (!month) return;
+  async function loadDataForDate(dateVal) {
+    if (!dateVal) return;
+    const month = dateVal.substring(0, 7);
+    loadedMonth = month;
 
-    setStatus("Loading entries...");
+    setStatus(`Loading entries for ${month}...`);
     document.getElementById('summaryTable').innerHTML = '<tr><td colspan="3">Calculating...</td></tr>';
     document.getElementById('historyTable').innerHTML = '<tr><td colspan="5">Loading...</td></tr>';
 
     try {
-      const url = `${API_URL}?month=${encodeURIComponent(month)}&_t=${Date.now()}`;
+      const url = `${API_URL}?date=${encodeURIComponent(dateVal)}&month=${encodeURIComponent(month)}&_t=${Date.now()}`;
       const res = await fetch(url, { method: "GET" });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       if (data.error) throw new Error(data.error);
-      renderData(data);
-      setStatus(`Showing data for ${month}`);
+      renderData(data, month);
+      setStatus(`Date: ${dateVal} | Month: ${month}`);
     } catch (err) {
       setStatus(`Error loading data: ${err.message}`, true);
       document.getElementById('summaryTable').innerHTML = '<tr><td colspan="3">Failed to load</td></tr>';
@@ -333,13 +471,13 @@
   }
 
   async function saveEntry() {
-    const month = document.getElementById('monthPicker').value;
+    const dateVal = document.getElementById('datePicker').value;
     const roommate = document.getElementById('roommate').value;
     const item = document.getElementById('item').value.trim();
     const price = document.getElementById('price').value;
 
-    if (!month) {
-      alert("Please select a month.");
+    if (!dateVal) {
+      alert("Please select a full date.");
       return;
     }
     if (!item || !price || parseFloat(price) <= 0) {
@@ -348,8 +486,11 @@
     }
 
     const isUpdate = editingRowIndex !== null;
-    const password = askPassword(isUpdate ? "update entry" : "add grocery entry");
+    const password = await askPassword(isUpdate ? "update entry" : "add grocery entry");
     if (password === null) return;
+
+    const month = dateVal.substring(0, 7);
+    loadedMonth = month;
 
     setBusy(true);
     document.getElementById('saveBtn').textContent = isUpdate ? "Updating..." : "Saving...";
@@ -357,8 +498,8 @@
 
     try {
       const payload = isUpdate
-        ? { action: "update", password, rowIndex: editingRowIndex, month, roommate, item, price }
-        : { action: "add", password, month, roommate, item, price };
+        ? { action: "update", password, rowIndex: editingRowIndex, date: dateVal, month, roommate, item, price }
+        : { action: "add", password, date: dateVal, month, roommate, item, price };
 
       const res = await fetch(API_URL, {
         method: "POST",
@@ -371,27 +512,25 @@
       if (data.error) throw new Error(data.error);
 
       cancelEdit();
-      renderData(data);
-      setStatus(isUpdate ? "Entry updated!" : "Saved and updated!");
+      renderData(data, month);
+      setStatus(isUpdate ? `Updated for ${dateVal}!` : `Saved for ${dateVal}!`);
     } catch (err) {
       setStatus(`Could not save entry: ${err.message}`, true);
       alert("Could not save entry: " + err.message);
     } finally {
       setBusy(false);
-      if (editingRowIndex === null) {
-        document.getElementById('saveBtn').textContent = "+ Add Grocery Entry";
-      } else {
-        document.getElementById('saveBtn').textContent = "Update Entry";
-      }
+      document.getElementById('saveBtn').textContent = editingRowIndex === null ? "+ Add Grocery Entry" : "Update Entry";
     }
   }
 
   async function deleteEntry(rowIndex, itemName) {
-    const password = askPassword(`delete "${itemName}"`);
+    const password = await askPassword(`delete "${itemName}"`);
     if (password === null) return;
     if (!confirm(`Delete "${itemName}"?`)) return;
 
-    const month = document.getElementById('monthPicker').value;
+    const dateVal = document.getElementById('datePicker').value || getTodayIso();
+    const month = dateVal.substring(0, 7);
+
     setBusy(true);
     setStatus("Deleting entry...");
 
@@ -399,7 +538,7 @@
       const res = await fetch(API_URL, {
         method: "POST",
         headers: { "Content-Type": "text/plain;charset=utf-8" },
-        body: JSON.stringify({ action: "delete", password, rowIndex, month })
+        body: JSON.stringify({ action: "delete", password, rowIndex, date: dateVal, month })
       });
 
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -409,7 +548,7 @@
       if (editingRowIndex === rowIndex) {
         cancelEdit();
       }
-      renderData(data);
+      renderData(data, month);
       setStatus("Entry deleted!");
     } catch (err) {
       setStatus(`Could not delete entry: ${err.message}`, true);
@@ -427,8 +566,11 @@
       .replace(/"/g, '&quot;');
   }
 
-  function renderData(data) {
+  function renderData(data, month) {
     currentItems = Array.isArray(data.items) ? data.items : [];
+    const activeMonth = data.month || month || "";
+    document.getElementById('activeMonthLabel').textContent = activeMonth;
+    document.getElementById('historyMonthLabel').textContent = activeMonth;
     document.getElementById('totalAmt').textContent = data.total ?? '0.00';
     document.getElementById('shareAmt').textContent = data.perPerson ?? '0.00';
 
